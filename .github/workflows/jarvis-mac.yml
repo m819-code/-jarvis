@@ -1,0 +1,40 @@
+name: JARVIS Mac build
+on:
+  push:
+    branches: [mac-core]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build universal macOS application
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd JARVIS_Mac
+          mkdir -p build/JARVIS.app/Contents/MacOS build/JARVIS.app/Contents/Resources dist
+          cp Info.plist build/JARVIS.app/Contents/
+          plutil -lint build/JARVIS.app/Contents/Info.plist
+          SDK="$(xcrun --sdk macosx --show-sdk-path)"
+          for arch in arm64 x86_64; do
+            xcrun swiftc -swift-version 5 -parse-as-library -O -sdk "$SDK" -target "$arch-apple-macosx13.0" Sources/*.swift -o "build/JARVIS-$arch"
+          done
+          lipo -create build/JARVIS-arm64 build/JARVIS-x86_64 -output build/JARVIS.app/Contents/MacOS/JARVIS
+          codesign --force --sign - build/JARVIS.app
+          codesign --verify --deep --strict build/JARVIS.app
+          lipo -info build/JARVIS.app/Contents/MacOS/JARVIS
+          ditto -c -k --sequesterRsrc --keepParent build/JARVIS.app dist/JARVIS.app.zip
+          cp AI_SETUP.command dist/
+          cp はじめに.txt dist/
+          shasum -a 256 dist/JARVIS.app.zip > dist/SHA256.txt
+      - name: Package verified build
+        uses: actions/upload-artifact@v4
+        with:
+          name: JARVIS-Mac-Universal
+          path: JARVIS_Mac/dist/
+          retention-days: 7
+          if-no-files-found: error
